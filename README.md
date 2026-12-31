@@ -1,6 +1,12 @@
 # Quillmark AI Platform
 
-An MCP server and a RAG assistant for a regional bank, built around one constraint: staff can use AI to look things up, but nobody sees data their role doesn't already allow.
+![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=flat&logo=python&logoColor=white)
+![Postgres](https://img.shields.io/badge/Postgres_17-pgvector-4169E1?style=flat&logo=postgresql&logoColor=white)
+![Anthropic](https://img.shields.io/badge/Anthropic-Claude_API-D97757?style=flat)
+![Terraform](https://img.shields.io/badge/Terraform-AWS-844FBA?style=flat&logo=terraform&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat)](LICENSE)
+
+> An MCP server and a RAG assistant for a regional bank, built around one constraint: staff can use AI to look things up, but nobody sees data their role doesn't already allow.
 
 [Demo (2 min)](02-policy-rag/docs/p2-demo.mp4) · [Tarun Bahl on LinkedIn](https://www.linkedin.com/in/tarunbahl/)
 
@@ -26,6 +32,27 @@ flowchart LR
     RAG --> Docs[("policy_chunks<br/>pgvector")]
     RAG <--> LLM2["Claude<br/>(separate key)"]
 ```
+
+## Sample output
+
+From the chat agent, signed in as a teller:
+
+```
+you › What is the overdraft fee?
+
+agent › The overdraft fee is $32 per item, with at most 3 fees per day. No overdraft
+        fee is charged if the account is overdrawn by $10 or less at the end of the
+        business day.
+
+        Source: Quillmark Fee Schedule, Table 4: Overdraft and returned items
+                (effective 2026-10-01)
+
+you › How many days do we have to file a suspicious activity report?
+
+agent › I don't know. Please ask Compliance.
+```
+
+The second answer is in a document only Compliance can read. The teller isn't told that it exists.
 
 ## Numbers
 
@@ -61,7 +88,22 @@ Next up are a card dispute agent with human approval (P3), a gateway that keeps 
 
 You need Docker and [uv](https://docs.astral.sh/uv/). Set up the [MCP server](01-mcp-server/README.md#run-it-locally) first, since it creates the database, then the [policy RAG](02-policy-rag/README.md#run-it). The tests don't need an API key.
 
-The eval questions are in `eval-datasets/`, and the synthetic data generator and schema are in `shared/`.
+## Project structure
+
+```
+quillmark-ai-platform/
+├── 01-mcp-server/          MCP server, tests, latency script
+│   ├── chat-agent/         terminal chat client with its own tool loop
+│   ├── db/                 audit and flag tables, roles, triggers
+│   └── infra/              Terraform for AWS
+├── 02-policy-rag/          ingestion, search, answers, eval runner
+│   ├── corpus/             synthetic policies plus Reg E and Reg Z
+│   └── evals/results/      saved eval runs, starting with the first
+├── eval-datasets/          31 test questions with expected sources
+├── shared/                 synthetic data generator, schema, Postgres setup
+├── docs/                   client brief and case studies
+└── tools/                  pre-publish check for secrets
+```
 
 ## How it was built
 
