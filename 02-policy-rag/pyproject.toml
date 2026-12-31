@@ -1,0 +1,29 @@
+[project]
+name = "quillmark-rag"
+version = "0.1.0"
+description = "P2: a permission-aware policy assistant that answers staff questions from approved documents, with citations"
+readme = "README.md"
+requires-python = ">=3.13,<3.15"
+dependencies = [
+    "anthropic>=2.14",
+    "beautifulsoup4>=4.12",
+    "fastembed>=0.7",
+    "psycopg[binary]>=3.3.9",
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+quillmark-ingest = "quillmark_rag.ingest:main"
+quillmark-eval = "quillmark_rag.evaluate:main"
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

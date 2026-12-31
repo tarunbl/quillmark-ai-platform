@@ -1,0 +1,99 @@
+#!/bin/bash
+# Boot script for the Quillmark P1 server. Runs once, as root, on the instance's first boot.
+#
+# Installs Docker and uv, downloads the code zip from S3, starts Postgres and loads the
+# synthetic baseline, runs the test suite and the p95 check, and installs a `quillmark-chat`
+# command for SSM sessions. Secrets are read from Secrets Manager at run time and never
+# written to disk.
+#
+# Terraform fills in $${bucket} and $${region} (templatefile). Bash variables below are written
+# without braces so Terraform leaves them alone.
+#
+# Progress: /var/log/quillmark-boot.log · finished when /var/log/quillmark-ready exists.
+
+set -euo pipefail   # no `set -x`: it would print the JWT secret into the log
+exec > >(tee -a /var/log/quillmark-boot.log) 2>&1
+export HOME=/root
+export PATH=/usr/local/bin:$PATH
+REGION="${region}"
+BUCKET="${bucket}"
+step() { echo; echo "=== $(date -u +%H:%M:%S) $* ==="; }
+
+step "1/6 Docker and uv"
+dnf install -y docker unzip
+systemctl enable --now docker
+curl -LsSf https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL=/usr/local/bin sh
+
+step "2/6 Code from S3"
+aws s3 cp "s3://$BUCKET/quillmark.zip" /tmp/quillmark.zip --region "$REGION"
+mkdir -p /opt/quillmark
+unzip -q -o /tmp/quillmark.zip -d /opt/quillmark
+
+step "3/6 Postgres (listens on this machine only) + baseline v2 + P1 tables + policy library"
+docker run -d --name quillmark-db --restart unless-stopped \
+  -e POSTGRES_USER=quillmark -e POSTGRES_PASSWORD=quillmark -e POSTGRES_DB=quillmark \
+  -p 127.0.0.1:5432:5432 -v quillmark_data:/var/lib/postgresql/data \
+  pgvector/pgvector:pg17
+# Ask over TCP: during first-time setup Postgres runs a temporary server on a socket only,
+# so a TCP answer means the real server is up.
+until docker exec quillmark-db pg_isready -h 127.0.0.1 -U quillmark -d quillmark; do sleep 2; done
+cd /opt/quillmark
+docker exec -i quillmark-db psql -U quillmark -d quillmark < shared/db/schema.sql
+docker exec -i quillmark-db psql -U quillmark -d quillmark < shared/data/baseline/quillmark_baseline_v2.sql
+docker exec -i quillmark-db psql -U quillmark -d quillmark -v ON_ERROR_STOP=1 < 01-mcp-server/db/001_p1_tables.sql
+docker exec -i quillmark-db psql -U quillmark -d quillmark -v ON_ERROR_STOP=1 < 02-policy-rag/db/001_policy_chunks.sql
+docker exec -i quillmark-db psql -U quillmark -d quillmark -v ON_ERROR_STOP=1 < 02-policy-rag/db/002_search_text_includes_title.sql
+# Loads the policy library. The first run downloads the embedding model (~130 MB). A failure
+# here must not stop the core banking tools; the policy tests are then skipped, not passed.
+cd /opt/quillmark/02-policy-rag
+if uv run quillmark-ingest corpus/internal corpus/public; then
+  echo "POLICY LIBRARY: LOADED"
+else
+  echo "POLICY LIBRARY: FAILED (search_policies has no documents)"
+fi
+
+step "4/6 Secrets (in memory only)"
+get_secret() {
+  aws secretsmanager get-secret-value --region "$REGION" --secret-id "$1" --query SecretString --output text
+}
+QUILLMARK_JWT_SECRET="$(get_secret quillmark/jwt-secret)"
+export QUILLMARK_JWT_SECRET
+
+step "5/6 Tests and p95 on AWS"
+cd /opt/quillmark/01-mcp-server
+if uv run --group dev pytest -q 2>&1 | tee /var/log/quillmark-tests.log; then
+  echo "TESTS: PASSED"
+else
+  echo "TESTS: FAILED (see /var/log/quillmark-tests.log)"
+fi
+if uv run python scripts/p95.py 2>&1 | tee /var/log/quillmark-p95.log; then
+  echo "P95: DONE"
+else
+  echo "P95: FAILED (see /var/log/quillmark-p95.log)"
+fi
+
+step "6/6 Chat agent"
+cd /opt/quillmark/01-mcp-server/chat-agent
+uv sync
+cat > /usr/local/bin/quillmark-chat <<'EOF'
+#!/bin/bash
+# Starts the chat agent with its secrets fetched from Secrets Manager (never stored on disk).
+set -euo pipefail
+if [ "$(id -u)" -ne 0 ]; then exec sudo "$0" "$@"; fi
+export HOME=/root
+export PATH=/usr/local/bin:$PATH
+get_secret() {
+  aws secretsmanager get-secret-value --region "${region}" --secret-id "$1" --query SecretString --output text
+}
+QUILLMARK_JWT_SECRET="$(get_secret quillmark/jwt-secret)"
+ANTHROPIC_API_KEY="$(get_secret quillmark/anthropic-api-key)"
+export QUILLMARK_JWT_SECRET ANTHROPIC_API_KEY
+# The NAME of the policy assistant's key, not the key: the server fetches it itself.
+export QUILLMARK_POLICY_SECRET_ID=quillmark/policy-api-key AWS_DEFAULT_REGION="${region}"
+cd /opt/quillmark/01-mcp-server/chat-agent
+exec uv run quillmark-chat
+EOF
+chmod 755 /usr/local/bin/quillmark-chat
+
+touch /var/log/quillmark-ready
+step "READY: open an SSM session and run quillmark-chat"

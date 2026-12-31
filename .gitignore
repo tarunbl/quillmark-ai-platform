@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+# the code zip Terraform builds and uploads to S3
+**/infra/build/
+
+# Data and outputs too large or too private for git
+shared/data/generated/
+**/evals/results/raw/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# Local pre-publish denylist (holds the personal strings the check looks for)
+.publish-denylist
+
+# P2 trace logs (staff questions; never committed)
+traces/

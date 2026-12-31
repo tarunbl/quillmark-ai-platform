@@ -1,0 +1,15 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: quillmark-db
+    environment:
+      POSTGRES_USER: quillmark
+      POSTGRES_PASSWORD: quillmark   # PROD: fine for local practice only; never put real passwords in a file
+      POSTGRES_DB: quillmark
+    ports:
+      - "5432:5432"
+    volumes:
+      - quillmark_data:/var/lib/postgresql/data
+
+volumes:
+  quillmark_data:
