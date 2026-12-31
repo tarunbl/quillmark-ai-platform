@@ -1,5 +1,6 @@
 # Quillmark AI Platform
 
+[![tests](https://github.com/tarunbl/quillmark-ai-platform/actions/workflows/tests.yml/badge.svg)](https://github.com/tarunbl/quillmark-ai-platform/actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=flat&logo=python&logoColor=white)
 ![Postgres](https://img.shields.io/badge/Postgres_17-pgvector-4169E1?style=flat&logo=postgresql&logoColor=white)
 ![Anthropic](https://img.shields.io/badge/Anthropic-Claude_API-D97757?style=flat)
@@ -86,7 +87,7 @@ Next up are a card dispute agent with human approval (P3), a gateway that keeps 
 
 ## Running it
 
-You need Docker and [uv](https://docs.astral.sh/uv/). Set up the [MCP server](01-mcp-server/README.md#run-it-locally) first, since it creates the database, then the [policy RAG](02-policy-rag/README.md#run-it). The tests don't need an API key.
+You need Docker and [uv](https://docs.astral.sh/uv/). Set up the [MCP server](01-mcp-server/README.md#run-it-locally) first, since it creates the database, then the [policy RAG](02-policy-rag/README.md#run-it). The tests don't need an API key. GitHub Actions runs them on every push against a fresh database, and fails if any are skipped.
 
 ## Project structure
 

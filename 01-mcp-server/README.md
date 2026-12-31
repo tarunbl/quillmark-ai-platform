@@ -110,6 +110,6 @@ It builds one EC2 instance with no inbound rules. You reach it through Session M
 - **Hosting:** Fargate and RDS behind a load balancer. I used one EC2 instance because it's up in minutes and costs about 2 cents an hour.
 - **Observability:** the audit log is all there is. It needs request IDs, metrics and tracing.
 - **Chat agent:** retries with backoff, a hard spend cap and conversation trimming.
-- **CI:** there isn't any yet. The first AWS deploy caught a test collection error that had been sitting there for two days, and CI would have caught it the same day.
+- **CI:** it only runs the tests. I'd add linting, type checks and a gate on eval scores.
 
 There's no search by customer name, on purpose. Tellers have already identified the customer by the time they ask, and a name search would let anyone browse.

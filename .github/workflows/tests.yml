@@ -1,0 +1,92 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash # turns on pipefail, so a failing test isn't hidden by tee
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: quillmark
+          POSTGRES_PASSWORD: quillmark # throwaway database, same login as docker-compose.yml
+          POSTGRES_DB: quillmark
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U quillmark -d quillmark"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      PGHOST: localhost
+      PGUSER: quillmark
+      PGPASSWORD: quillmark
+      PGDATABASE: quillmark
+      FASTEMBED_CACHE_PATH: ${{ github.workspace }}/.fastembed
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      # The embedding model is about 130 MB, so keep it between runs.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .fastembed
+          key: fastembed-${{ hashFiles('02-policy-rag/src/quillmark_rag/embed.py', '02-policy-rag/uv.lock') }}
+
+      - name: Set up the database
+        run: |
+          for f in shared/db/schema.sql \
+                   shared/data/baseline/quillmark_baseline_v2.sql \
+                   01-mcp-server/db/001_p1_tables.sql \
+                   02-policy-rag/db/001_policy_chunks.sql \
+                   02-policy-rag/db/002_search_text_includes_title.sql; do
+            echo "$f"
+            psql -q -v ON_ERROR_STOP=1 -f "$f" > /dev/null
+          done
+
+      - name: Load the policy documents
+        working-directory: 02-policy-rag
+        run: uv run --locked quillmark-ingest corpus/internal corpus/public
+
+      - name: Policy RAG tests
+        if: ${{ !cancelled() }}
+        working-directory: 02-policy-rag
+        run: uv run --locked pytest -q -rs | tee -a "$RUNNER_TEMP/tests.txt"
+
+      - name: MCP server tests
+        if: ${{ !cancelled() }}
+        working-directory: 01-mcp-server
+        run: uv run --locked pytest -q -rs | tee -a "$RUNNER_TEMP/tests.txt"
+
+      - name: Chat agent tests
+        if: ${{ !cancelled() }}
+        working-directory: 01-mcp-server/chat-agent
+        run: uv run --locked --group dev pytest -q -rs | tee -a "$RUNNER_TEMP/tests.txt"
+
+      # Tests skip themselves when the database or the model is missing, which is handy on
+      # a laptop. Here a skipped test would be a false pass.
+      - name: Nothing was skipped
+        run: |
+          if grep SKIPPED "$RUNNER_TEMP/tests.txt"; then exit 1; fi
